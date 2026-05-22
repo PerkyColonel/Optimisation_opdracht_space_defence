@@ -8,6 +8,14 @@ namespace SpaceDefence
 {
     public class Ship : GameObject
     {
+        public class textureData
+        {
+            public Texture2D main;
+            public Color[] mainData;
+            public Texture2D faded;
+            public Color[] activeColor;
+        }
+
         public Vector2 Velocity { get; private set; }
         public float speed = 100;
         public float Range = 500;
@@ -15,12 +23,10 @@ namespace SpaceDefence
         public float AvoidanceRange = 100;
         public float cooldown = 1;
         public float health = 100;
-        private Texture2D ship_body;
-        private Color[] bodyData;
-        private Texture2D fadedBody;
-        private Texture2D base_turret;
-        private Color[] turretData;
-        private Texture2D fadedTurret;
+
+        private textureData body = new();
+        private textureData turret = new();
+
         private RectangleCollider _rectangleCollider;
         private Point target;
         private Color teamColor;
@@ -42,18 +48,24 @@ namespace SpaceDefence
             // Original ship sprites from: https://zintoki.itch.io/space-breaker
 
             // Setting up the texture data so we can apply our colouring later
-            ship_body = content.Load<Texture2D>("ship_body");
-            fadedBody = new Texture2D(ship_body.GraphicsDevice, ship_body.Width, ship_body.Height);
-            bodyData = new Color[ship_body.Width * ship_body.Height];
-            ship_body.GetData<Color>(bodyData);
+            body.main = content.Load<Texture2D>("ship_body");
+            body.faded = new Texture2D(body.main.GraphicsDevice, body.main.Width, body.main.Height);
+            body.mainData = new Color[body.main.Width * body.main.Height];
+            body.main.GetData<Color>(body.mainData);
+            body.activeColor = new Color[body.mainData.Length];
+            //ReplaceAndFadeTexture(bodyData, fadedBody, teamColor, health / 100);
 
-            base_turret = content.Load<Texture2D>("base_turret");
-            turretData = new Color[base_turret.Width * base_turret.Height];
-            base_turret.GetData<Color>(turretData);
-            fadedTurret = new Texture2D(base_turret.GraphicsDevice, base_turret.Width, base_turret.Height);
-            
-            _rectangleCollider.shape.Size = ship_body.Bounds.Size;
-            _rectangleCollider.shape.Location -= new Point(ship_body.Width/2, ship_body.Height/2);
+            turret.main = content.Load<Texture2D>("base_turret");
+            turret.mainData = new Color[turret.main.Width * turret.main.Height];
+            turret.main.GetData<Color>(turret.mainData);
+            turret.faded = new Texture2D(turret.main.GraphicsDevice, turret.main.Width, turret.main.Height);
+            turret.activeColor = new Color[turret.mainData.Length];
+            //ReplaceAndFadeTexture(turretData, fadedTurret, teamColor, health / 100);
+
+            _rectangleCollider.shape.Size = body.main.Bounds.Size;
+            _rectangleCollider.shape.Location -= new Point(body.main.Width/2, body.main.Height/2);
+            ReplaceAndFadeTexture(body, teamColor, health / 100);
+            ReplaceAndFadeTexture(turret, teamColor, health / 100);
             base.Load(content);
         }
 
@@ -82,6 +94,11 @@ namespace SpaceDefence
                     data.maxScale = .6f;
                     data.minScale = .2f;
                     new ParticleEmitter(GetPosition().Center.ToVector2(), data).Emit();
+                }
+                else
+                {
+                    ReplaceAndFadeTexture(body, teamColor, health / 100);
+                    ReplaceAndFadeTexture(turret, teamColor, health / 100);
                 }
             }
         }
@@ -113,7 +130,7 @@ namespace SpaceDefence
         {
             cooldown = 0.5f;
             Vector2 aimDirection = LinePieceCollider.GetDirection(GetPosition().Center, target);
-            Vector2 turretExit = _rectangleCollider.shape.Center.ToVector2() + aimDirection * base_turret.Height / 2f;
+            Vector2 turretExit = _rectangleCollider.shape.Center.ToVector2() + aimDirection * turret.main.Height / 2f;
             GameManager.GetGameManager().AddGameObject(new Bullet(turretExit, aimDirection, 150, CollisionType));
 
             return (-aimDirection * 20).ToPoint();
@@ -165,14 +182,11 @@ namespace SpaceDefence
 
         public override void Draw(GameTime gameTime, SpriteBatch spriteBatch)
         {
-            ReplaceAndFadeTexture(bodyData, fadedBody, teamColor, health / 100);
-            ReplaceAndFadeTexture(turretData, fadedTurret, teamColor, health / 100);
-
-            spriteBatch.Draw(fadedBody, _rectangleCollider.shape, Color.White);
+            spriteBatch.Draw(body.faded, _rectangleCollider.shape, Color.White);
             float aimAngle = LinePieceCollider.GetAngle(LinePieceCollider.GetDirection(GetPosition().Center, target));
-            Rectangle turretLocation = base_turret.Bounds;
+            Rectangle turretLocation = turret.main.Bounds;
             turretLocation.Location = _rectangleCollider.shape.Center;
-            spriteBatch.Draw(fadedTurret, turretLocation, null, Color.White, aimAngle, turretLocation.Size.ToVector2() / 2f, SpriteEffects.None, 0);
+            spriteBatch.Draw(turret.faded, turretLocation, null, Color.White, aimAngle, turretLocation.Size.ToVector2() / 2f, SpriteEffects.None, 0);
 
             base.Draw(gameTime, spriteBatch);
         }
@@ -184,32 +198,28 @@ namespace SpaceDefence
         /// <param name="target">The buffer on the graphics card to write the data to</param>
         /// <param name="color">The color to make the ship (alpha is ignored)</param>
         /// <param name="percentage">The percentage of health left</param>
-        public static void ReplaceAndFadeTexture(Color[] textureData, Texture2D target, Color color, float percentage)
+        public void ReplaceAndFadeTexture(textureData target, Color color, float percentage)
         {
 
-            Color[] targetData = new Color[textureData.Length];
-
-            for (int i = 0; i < targetData.Length; i++)
+            for (int i = 0; i < target.mainData.Length; i++)
             {
-                if (textureData[i].R == textureData[i].B && textureData[i].G == 0 && textureData[i].R != 0)
+                if (target.mainData[i].R == target.mainData[i].B && target.mainData[i].G == 0 && target.mainData[i].R != 0)
                 {
                     // Read the Red chanel out as a float instead of a byte
-                    float originalShade = textureData[i].ToVector4().X;
+                    float originalShade = target.mainData[i].ToVector4().X;
 
                     // Fade the pixel to black based on health percentage and shading
-                    targetData[i].R = (byte)(color.R * percentage * originalShade);
-                    targetData[i].G = (byte)(color.G * percentage * originalShade);
-                    targetData[i].B = (byte)(color.B * percentage * originalShade);
-                    targetData[i].A = textureData[i].A;
+                    target.activeColor[i].R = (byte)(color.R * percentage * originalShade);
+                    target.activeColor[i].G = (byte)(color.G * percentage * originalShade);
+                    target.activeColor[i].B = (byte)(color.B * percentage * originalShade);
+                    target.activeColor[i].A = target.mainData[i].A;
                 }
                 else
                 {
-                    targetData[i] = textureData[i];
+                    target.activeColor[i] = target.mainData[i];
                 }
-
             }
-            target.SetData(targetData);
+            target.faded.SetData(target.activeColor);
         }
-
     }
 }
